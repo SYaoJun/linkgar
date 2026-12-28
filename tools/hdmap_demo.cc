@@ -253,26 +253,26 @@ arrow::Status Run(const std::string& dataset_dir) {
   ARROW_RETURN_NOT_OK(writer->Close());
   const double t4 = NowUs();
 
-  std::cout << "== 写入 (Write) ==\n";
+  std::cout << "== Write ==\n";
   std::cout << "dataset: " << dataset_dir << "\n";
-  std::cout << "构建内存表耗时: " << (t_build / 1000.0) << " ms\n";
-  std::cout << "vertex [lane]: " << vstats.num_vertices_or_edges << " 顶点, "
+  std::cout << "build in-memory table: " << (t_build / 1000.0) << " ms\n";
+  std::cout << "vertex [lane]: " << vstats.num_vertices_or_edges << " vertices, "
             << vstats.vertex_chunks << " chunks, parquet " << vstats.parquet_files
-            << " 文件 / " << Mb(vstats.parquet_bytes) << ", arrow " << vstats.arrow_files
-            << " 文件 / " << Mb(vstats.arrow_bytes) << "\n";
-  std::cout << "edge [lane_link_lane]: " << estats.num_vertices_or_edges << " 边, "
+            << " files / " << Mb(vstats.parquet_bytes) << ", arrow " << vstats.arrow_files
+            << " files / " << Mb(vstats.arrow_bytes) << "\n";
+  std::cout << "edge [lane_link_lane]: " << estats.num_vertices_or_edges << " edges, "
             << estats.edge_chunks << " edge chunks, parquet " << estats.parquet_files
-            << " 文件 / " << Mb(estats.parquet_bytes) << ", arrow " << estats.arrow_files
-            << " 文件 / " << Mb(estats.arrow_bytes) << ", index_mode=" << estats.index_mode
+            << " files / " << Mb(estats.parquet_bytes) << ", arrow " << estats.arrow_files
+            << " files / " << Mb(estats.arrow_bytes) << ", index_mode=" << estats.index_mode
             << "\n";
-  std::cout << "写顶点耗时: " << ((t2 - t1) / 1000.0) << " ms, 写边+索引耗时: "
-            << ((t3 - t2) / 1000.0) << " ms, 元信息落盘: " << ((t4 - t3) / 1000.0)
+  std::cout << "vertex write: " << ((t2 - t1) / 1000.0) << " ms, edge+index write: "
+            << ((t3 - t2) / 1000.0) << " ms, metadata persist: " << ((t4 - t3) / 1000.0)
             << " ms\n\n";
 
   // -------------------------------------------------------------------------
   // Metadata
   // -------------------------------------------------------------------------
-  std::cout << "== 元信息 (Metadata) ==\n";
+  std::cout << "== Metadata ==\n";
   for (const char* rel : {"hdmap_demo.graph.yml", "lane.vertex.yml",
                           "lane_lane_link_lane_lane.edge.yml"}) {
     ARROW_ASSIGN_OR_RAISE(auto text, ReadTextFile(JoinPath(dataset_dir, rel)));
@@ -291,12 +291,12 @@ arrow::Status Run(const std::string& dataset_dir) {
   ARROW_ASSIGN_OR_RAISE(auto nv, reader->VertexCount("lane"));
   ARROW_ASSIGN_OR_RAISE(auto te, reader->TotalEdges("lane_link_lane"));
   const EdgeIndexSpec& spec = reader->info().edges[0].x_linkgar.index;
-  std::cout << "== 读取 (Read) ==\n";
-  std::cout << "打开: vertices=" << nv << ", edges=" << te
+  std::cout << "== Read ==\n";
+  std::cout << "open: vertices=" << nv << ", edges=" << te
             << ", edge index mode=" << spec.mode << " (base_id=" << spec.base_id
             << ", count=" << spec.count << ")\n";
   if (spec.mode == "dense") {
-    std::cout << "dense index 每边开销: 4 bytes (int32 lookup table), 总大小约 "
+    std::cout << "dense index per-edge cost: 4 bytes (int32 lookup table), total ~"
               << Kb(4 * te) << "\n";
   }
   std::cout << "\n";
@@ -327,9 +327,9 @@ arrow::Status Run(const std::string& dataset_dir) {
     }
     (void)sink;
     const double elapsed = NowUs() - start;
-    std::cout << "== 主键定位 (LocateByEdgeId) ==\n";
-    std::cout << iterations << " 次定位: avg " << (elapsed * 1000.0 / iterations)
-              << " ns/次 (" << spec.mode << ")\n\n";
+    std::cout << "== LocateByEdgeId ==\n";
+    std::cout << iterations << " lookups: avg " << (elapsed * 1000.0 / iterations)
+              << " ns/lookup (" << spec.mode << ")\n\n";
   }
 
   // -------------------------------------------------------------------------
@@ -365,11 +365,11 @@ arrow::Status Run(const std::string& dataset_dir) {
   ARROW_ASSIGN_OR_RAISE(arrow_stats, run_point_queries(*reader, 5000, true));
   ARROW_ASSIGN_OR_RAISE(parquet_stats, run_point_queries(*pq_reader, 100, true));
 
-  std::cout << "== 随机点查 (ReadLink, identity 组, columns=action/action_label) ==\n";
-  std::cout << "Arrow IPC mmap (5000 次): avg " << arrow_stats.avg_us << " us, p50 "
+  std::cout << "== Random point query (ReadLink, identity group, columns=action/action_label) ==\n";
+  std::cout << "Arrow IPC mmap (5000 iters): avg " << arrow_stats.avg_us << " us, p50 "
             << arrow_stats.p50_us << " us, p99 " << arrow_stats.p99_us << " us, max "
             << arrow_stats.max_us << " us\n";
-  std::cout << "Parquet 解码   ( 100 次): avg " << parquet_stats.avg_us << " us, p50 "
+  std::cout << "Parquet decode   ( 100 iters): avg " << parquet_stats.avg_us << " us, p50 "
             << parquet_stats.p50_us << " us, p99 " << parquet_stats.p99_us << " us\n\n";
 
   // -------------------------------------------------------------------------
@@ -388,9 +388,9 @@ arrow::Status Run(const std::string& dataset_dir) {
   };
   ARROW_ASSIGN_OR_RAISE(int64_t arrow_held, measure_pool_bytes(*reader));
   ARROW_ASSIGN_OR_RAISE(int64_t parquet_held, measure_pool_bytes(*pq_reader));
-  std::cout << "== 单次读取占用 (Arrow pool bytes, 一条 link 的 identity 投影) ==\n";
-  std::cout << "Arrow IPC mmap: " << Kb(arrow_held) << " (零拷贝切片, 仅缓冲头部/元数据)\n";
-  std::cout << "Parquet 解码:   " << Kb(parquet_held) << " (需解码整个 chunk)\n\n";
+  std::cout << "== Per-read footprint (Arrow pool bytes, one link's identity projection) ==\n";
+  std::cout << "Arrow IPC mmap: " << Kb(arrow_held) << " (zero-copy slice, headers/metadata only)\n";
+  std::cout << "Parquet decode: " << Kb(parquet_held) << " (must decode the entire chunk)\n\n";
 
   // -------------------------------------------------------------------------
   // CSR traversal: GetOutEdges for random source lanes.
@@ -412,8 +412,8 @@ arrow::Status Run(const std::string& dataset_dir) {
       total_rows += table->num_rows();
     }
     const LatencyStats s = Summarize(samples);
-    std::cout << "== CSR 邻接遍历 (GetOutEdges, " << traversals << " 个源车道, 共返回 "
-              << total_rows << " 条边) ==\n";
+    std::cout << "== CSR traversal (GetOutEdges, " << traversals << " source lanes, "
+              << total_rows << " edges returned) ==\n";
     std::cout << "avg " << s.avg_us << " us, p50 " << s.p50_us << " us, p99 " << s.p99_us
               << " us\n\n";
   }
@@ -424,7 +424,7 @@ arrow::Status Run(const std::string& dataset_dir) {
   {
     ARROW_ASSIGN_OR_RAISE(auto table,
                           reader->ReadLink("lane_link_lane", kBaseLinkId + 12));
-    std::cout << "== 示例: ReadLink(link_id=" << (kBaseLinkId + 12) << ") ==\n";
+    std::cout << "== Example: ReadLink(link_id=" << (kBaseLinkId + 12) << ") ==\n";
     std::cout << "schema: ";
     for (int i = 0; i < table->num_columns(); ++i) {
       if (i > 0) std::cout << ", ";
@@ -433,7 +433,7 @@ arrow::Status Run(const std::string& dataset_dir) {
     std::cout << "\nrows: " << table->num_rows() << "\n\n";
   }
 
-  std::cout << "Demo 数据集已写入: " << dataset_dir << "\n";
+  std::cout << "Demo dataset written to: " << dataset_dir << "\n";
   return arrow::Status::OK();
 }
 
